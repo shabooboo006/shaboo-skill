@@ -65,8 +65,8 @@ def resolve_auth(auth_path: str):
         if refreshed.get("refresh_token"):
             tokens["refresh_token"] = refreshed["refresh_token"]
         data["tokens"] = tokens
-        data["last_refresh"] = datetime.datetime.utcnow().strftime(
-            "%Y-%m-%dT%H:%M:%SZ")
+        data["last_refresh"] = datetime.datetime.now(
+            datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         with open(os.path.expanduser(auth_path), "w") as f:
             json.dump(data, f)
     return ("oauth", access, tokens.get("account_id"))
