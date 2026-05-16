@@ -18,13 +18,14 @@ Run: `python3 SKILLDIR/scripts/codex_image.py --prompt x --dry-run`
 If it errors with reason `auth`, tell the user to run `codex login`, then stop.
 
 ## Session workspace
-On the FIRST generation this conversation:
+**FIRST thing every generate/refine turn — before composing prompts or
+writing ANY file — resolve the session folder:**
 1. `mkdir -p ./codex-image-runs`
 2. If `./codex-image-runs/.active-session` exists AND its dir exists, reuse it.
    Else create `./codex-image-runs/<uuid>/` (uuid = `python3 -c "import uuid;print(uuid.uuid4())"`),
    write the uuid to `./codex-image-runs/.active-session`, create
    `prompts/` and `images/` inside it, write `session.json`
-   (`{"created":<iso>,"generations":[]}`).
+   (`{"created":<iso>}`).
 Reuse this folder for ALL generations/refines this conversation.
 `g<N>` = distinct request; `v<N>` = refine round; images named
 `images/g<N>-v<N>-<NNN>.png`.
@@ -45,6 +46,8 @@ Reuse this folder for ALL generations/refines this conversation.
    (add `--count`, `--size`, `--quality` as asked). Parse the JSON line;
    on `ok:false` surface `error.message` and the remediation.
 4. Start the gallery: `bash SKILLDIR/scripts/start-server.sh <session-dir>`.
+   It daemonizes itself and prints ONE JSON line with a `url` — run it
+   directly (do NOT wrap in `&` or add sleeps) and read that line.
    Give the user the printed URL and say: review it; to change anything,
    click 选择, drag a box on the image, type the fix, click 重新生成所选,
    then come back and type **go**.
@@ -67,6 +70,11 @@ Refine is model-guided, NOT pixel-exact inpainting — set this expectation.
   and wait.
 - "I'll make a new run folder for each image this conversation" → NO. One
   session UUID folder per conversation; reuse it.
+- Composing prompts or writing `prompts/`/`images/` before resolving
+  `.active-session` → NO. Resolve the session folder FIRST, every turn.
+- "I'll background start-server.sh with &/sleep so it doesn't block" → NO.
+  It already daemonizes and prints the `url` JSON line; run it directly
+  and read that line.
 - "I'll just describe a static HTML, no server" → NO. Use start-server.sh so
   the gallery live-reloads and persists annotations.
 - "Refine = full fresh image" → NO. Pass the prior image via `--ref-image`.
