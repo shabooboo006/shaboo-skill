@@ -107,11 +107,9 @@ function handleMessage(text) {
   let ev; try { ev = JSON.parse(text); } catch (_) { return; }
   touchActivity();
   if (ev.type === 'annotations') {
-    if (!fs.existsSync(STATE_DIR)) fs.mkdirSync(STATE_DIR, { recursive: true });
-    fs.writeFileSync(ANNOTATIONS_FILE,
-      JSON.stringify({ savedAt: Date.now(), items: ev.items || [] }, null, 2));
+    const f = saveAnnotations(ev);
     console.log(JSON.stringify({ type: 'annotations-saved',
-      count: (ev.items || []).length, file: ANNOTATIONS_FILE }));
+      count: (ev.items || []).length, file: f }));
   }
 }
 
@@ -119,6 +117,12 @@ let lastActivity = Date.now();
 function touchActivity() { lastActivity = Date.now(); }
 const IDLE_MS = 30 * 60 * 1000;
 
+function saveAnnotations(ev) {
+  if (!fs.existsSync(STATE_DIR)) fs.mkdirSync(STATE_DIR, { recursive: true });
+  fs.writeFileSync(ANNOTATIONS_FILE,
+    JSON.stringify({ savedAt: Date.now(), items: ev.items || [] }, null, 2));
+  return ANNOTATIONS_FILE;
+}
 function startServer() {
   if (!fs.existsSync(STATE_DIR)) fs.mkdirSync(STATE_DIR, { recursive: true });
   const server = http.createServer(handleRequest);
@@ -129,8 +133,30 @@ function startServer() {
     console.log(JSON.stringify(info));
     fs.writeFileSync(path.join(STATE_DIR, 'server-info'), JSON.stringify(info) + '\n');
   });
+  if (!fs.existsSync(IMAGES_DIR)) fs.mkdirSync(IMAGES_DIR, { recursive: true });
+  const debounce = new Map();
+  const watcher = fs.watch(IMAGES_DIR, (_e, fn) => {
+    if (!fn) return;
+    clearTimeout(debounce.get(fn));
+    debounce.set(fn, setTimeout(() => {
+      debounce.delete(fn);
+      touchActivity();
+      console.log(JSON.stringify({ type: 'images-changed' }));
+      broadcast({ type: 'reload' });
+    }, 120));
+  });
+  watcher.on('error', () => {});
+  function ownerAlive() {
+    if (!ownerPid) return true;
+    try { process.kill(ownerPid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+  }
+  const lc = setInterval(() => {
+    if (!ownerAlive()) { watcher.close(); server.close(() => process.exit(0)); }
+    else if (Date.now() - lastActivity > IDLE_MS) { watcher.close(); server.close(() => process.exit(0)); }
+  }, 60000);
+  lc.unref();
   return server;
 }
 if (require.main === module) startServer();
 module.exports = { computeAcceptKey, encodeFrame, decodeFrame, OPCODES,
-  listImages, startServer };
+  listImages, startServer, saveAnnotations };
