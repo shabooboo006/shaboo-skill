@@ -70,3 +70,63 @@ def resolve_auth(auth_path: str):
         with open(os.path.expanduser(auth_path), "w") as f:
             json.dump(data, f)
     return ("oauth", access, tokens.get("account_id"))
+
+import argparse, mimetypes, sys
+
+def _data_url(path: str) -> str:
+    mt = mimetypes.guess_type(path)[0] or "image/png"
+    b = base64.b64encode(open(path, "rb").read()).decode()
+    return f"data:{mt};base64,{b}"
+
+def build_payload(prompt, size, quality, model, ref_image, instruction):
+    content = [{"type": "input_text", "text": prompt}]
+    if instruction:
+        content.append({"type": "input_text",
+                         "text": "Keep everything; change only as instructed: "
+                                 + instruction})
+    if ref_image:
+        content.append({"type": "input_image",
+                         "image_url": _data_url(ref_image)})
+    return {
+        "model": model,
+        "instructions": "Generate the requested image using the "
+                        "image_generation tool.",
+        "input": [{"role": "user", "content": content}],
+        "tools": [{"type": "image_generation",
+                   "size": size, "quality": quality}],
+        "store": False,
+        "stream": True,
+    }
+
+def _emit(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+def build_arg_parser():
+    ap = argparse.ArgumentParser(prog="codex_image.py")
+    ap.add_argument("--prompt")
+    ap.add_argument("--model", default="gpt-5.5")
+    ap.add_argument("--size", default="1024x1024")
+    ap.add_argument("--quality", default="medium",
+                    choices=["low", "medium", "high"])
+    ap.add_argument("--count", type=int, default=1)
+    ap.add_argument("--out-dir", default=".")
+    ap.add_argument("--name", default="img")
+    ap.add_argument("--ref-image")
+    ap.add_argument("--instruction")
+    ap.add_argument("--auth-file", default="~/.codex/auth.json")
+    ap.add_argument("--dry-run", action="store_true")
+    return ap
+
+def main(argv=None):
+    args = build_arg_parser().parse_args(argv)
+    prompt = args.prompt or sys.stdin.read().strip()
+    payload = build_payload(prompt, args.size, args.quality, args.model,
+                            args.ref_image, args.instruction)
+    if args.dry_run:
+        _emit({"ok": True, "dry_run": True, "payload": payload})
+        return 0
+    return _run(args, payload)
+
+if __name__ == "__main__":
+    raise SystemExit(main())

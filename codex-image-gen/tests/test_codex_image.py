@@ -70,3 +70,33 @@ def test_resolve_auth_missing_raises(monkeypatch, tmp_path):
         assert False, "should raise"
     except ci.AuthError as e:
         assert "codex login" in str(e)
+
+def test_build_payload_text():
+    p = ci.build_payload("a red apple", size="1024x1024",
+                          quality="medium", model="gpt-5.5", ref_image=None,
+                          instruction=None)
+    assert p["model"] == "gpt-5.5"
+    assert p["tools"][0] == {"type": "image_generation",
+                             "size": "1024x1024", "quality": "medium"}
+    assert p["stream"] is True and p["store"] is False
+    assert p["input"][0]["role"] == "user"
+    assert "a red apple" in json.dumps(p["input"][0]["content"])
+
+def test_build_payload_refine_includes_image(tmp_path):
+    img = tmp_path / "prev.png"
+    img.write_bytes(b"\x89PNG\r\n")
+    p = ci.build_payload("base prompt", size="1024x1024", quality="medium",
+                          model="gpt-5.5", ref_image=str(img),
+                          instruction="change only the sky")
+    blob = json.dumps(p["input"])
+    assert "change only the sky" in blob
+    assert "data:image/png;base64," in blob
+
+def test_dry_run_prints_payload(capsys, monkeypatch, tmp_path):
+    authf = tmp_path / "auth.json"
+    authf.write_text(json.dumps({"OPENAI_API_KEY": "sk-x", "tokens": {}}))
+    rc = ci.main(["--prompt", "hello world", "--dry-run",
+                  "--auth-file", str(authf), "--out-dir", str(tmp_path)])
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0 and out["dry_run"] is True
+    assert out["payload"]["tools"][0]["type"] == "image_generation"
