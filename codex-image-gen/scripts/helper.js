@@ -2,13 +2,8 @@
   // ---- pure logic (unit-tested, no DOM) ----
   const LOGIC = {
     normalizeRect(px, box) {
-      // Use outer-realm Object.prototype so deepStrictEqual works across vm realms
-      const proto = (typeof WebSocket !== 'undefined')
-        ? Object.getPrototypeOf(WebSocket.prototype) : Object.prototype;
-      const o = Object.create(proto);
-      o.x = px.x / box.width; o.y = px.y / box.height;
-      o.w = px.w / box.width; o.h = px.h / box.height;
-      return o;
+      return { x: px.x / box.width, y: px.y / box.height,
+               w: px.w / box.width, h: px.h / box.height };
     },
     buildAnnotationsPayload(marks) {
       const items = [];
