@@ -13,6 +13,8 @@ def is_token_expired(access_token: str) -> bool:
     try:
         payload_seg = access_token.split(".")[1]
         exp = json.loads(_b64url_decode(payload_seg))["exp"]
+        if not isinstance(exp, (int, float)):
+            return True  # non-numeric exp -> treat as unparseable
     except Exception:
         return True
     return time.time() + TOKEN_EXPIRY_MARGIN_SECONDS >= float(exp)
@@ -195,6 +197,7 @@ def _run(args, payload):
     url = _api_url()
     written = []
     try:
+        # one image per call by design; --count makes N sequential calls
         for i in range(max(1, args.count)):
             lines = post_streaming(url, headers, payload)
             imgs = extract_images(lines)

@@ -137,3 +137,6 @@ def test_run_no_image_errors(monkeypatch, tmp_path, capsys):
     out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert rc != 0 and out["ok"] is False
     assert out["error"]["reason"] == "no_image_in_response"
+
+def test_token_expired_true_when_exp_not_numeric():
+    assert ci.is_token_expired(_jwt("1900000000")) is True  # string exp -> expired
