@@ -136,7 +136,14 @@ def _api_url():
     return base + "/responses" if "backend-api/codex" in base else base
 
 def extract_images(sse_lines):
-    """Return base64 image strings from image_generation_call SSE events."""
+    """Return base64 image strings from image_generation_call SSE events.
+
+    The Responses API streams events in the format:
+      event: response.output_item.done
+      data: {"type":"response.output_item.done","item":{"type":"image_generation_call","result":"<b64>",...}}
+
+    A fallback also handles bare {"type":"image_generation_call","result":"<b64>"} events.
+    """
     out = []
     for raw in sse_lines:
         line = raw.strip()
@@ -149,7 +156,18 @@ def extract_images(sse_lines):
             ev = json.loads(data)
         except json.JSONDecodeError:
             continue
-        if isinstance(ev, dict) and ev.get("type") == "image_generation_call":
+        if not isinstance(ev, dict):
+            continue
+        etype = ev.get("type", "")
+        # Primary: output_item.done wrapping an image_generation_call item
+        if etype == "response.output_item.done":
+            item = ev.get("item") or {}
+            if item.get("type") == "image_generation_call":
+                res = item.get("result")
+                if res:
+                    out.append(res)
+        # Fallback: bare image_generation_call event (legacy / future)
+        elif etype == "image_generation_call":
             res = ev.get("result")
             if res:
                 out.append(res)
