@@ -100,3 +100,40 @@ def test_dry_run_prints_payload(capsys, monkeypatch, tmp_path):
     out = json.loads(capsys.readouterr().out)
     assert rc == 0 and out["dry_run"] is True
     assert out["payload"]["tools"][0]["type"] == "image_generation"
+
+def test_extract_images_from_sse():
+    png = base64.b64encode(b"\x89PNG-fake").decode()
+    sse = (
+        'data: {"type":"response.created"}\n'
+        '\n'
+        'data: {"type":"image_generation_call","result":"' + png + '"}\n'
+        '\n'
+        'data: [DONE]\n'
+    )
+    imgs = ci.extract_images(iter(sse.splitlines()))
+    assert imgs == [png]
+
+def test_run_writes_files(monkeypatch, tmp_path):
+    png = base64.b64encode(b"\x89PNG-fake").decode()
+    authf = tmp_path / "auth.json"
+    authf.write_text(json.dumps({"OPENAI_API_KEY": "sk-x", "tokens": {}}))
+    monkeypatch.setattr(ci, "post_streaming",
+        lambda url, headers, payload: iter(
+            ('data: {"type":"image_generation_call","result":"'
+             + png + '"}').splitlines()))
+    rc = ci.main(["--prompt", "p", "--auth-file", str(authf),
+                  "--out-dir", str(tmp_path), "--name", "logo"])
+    assert rc == 0
+    files = sorted(tmp_path.glob("logo-*.png"))
+    assert len(files) == 1 and files[0].read_bytes() == b"\x89PNG-fake"
+
+def test_run_no_image_errors(monkeypatch, tmp_path, capsys):
+    authf = tmp_path / "auth.json"
+    authf.write_text(json.dumps({"OPENAI_API_KEY": "sk-x", "tokens": {}}))
+    monkeypatch.setattr(ci, "post_streaming",
+        lambda *a, **k: iter(['data: {"type":"response.created"}']))
+    rc = ci.main(["--prompt", "p", "--auth-file", str(authf),
+                  "--out-dir", str(tmp_path)])
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert rc != 0 and out["ok"] is False
+    assert out["error"]["reason"] == "no_image_in_response"

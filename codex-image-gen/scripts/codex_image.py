@@ -128,5 +128,79 @@ def main(argv=None):
         return 0
     return _run(args, payload)
 
+CHATGPT_BASE_URL = os.environ.get(
+    "OPENAI_BASE_URL", "https://chatgpt.com/backend-api/codex")
+
+def _api_url():
+    base = CHATGPT_BASE_URL.rstrip("/")
+    return base + "/responses" if "backend-api/codex" in base else base
+
+def extract_images(sse_lines):
+    """Return base64 image strings from image_generation_call SSE events."""
+    out = []
+    for raw in sse_lines:
+        line = raw.strip()
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data in ("", "[DONE]"):
+            continue
+        try:
+            ev = json.loads(data)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(ev, dict) and ev.get("type") == "image_generation_call":
+            res = ev.get("result")
+            if res:
+                out.append(res)
+    return out
+
+def post_streaming(url, headers, payload):
+    req = urllib.request.Request(
+        url, data=json.dumps(payload).encode(), headers=headers,
+        method="POST")
+    resp = urllib.request.urlopen(req, timeout=300)
+    for chunk in iter(lambda: resp.readline(), b""):
+        yield chunk.decode("utf-8", "replace").rstrip("\n")
+
+def _run(args, payload):
+    try:
+        kind, token, account = resolve_auth(args.auth_file)
+    except AuthError as e:
+        _emit({"ok": False, "error": {"reason": "auth", "message": str(e)}})
+        return 2
+    headers = {"Authorization": f"Bearer {token}",
+               "Content-Type": "application/json",
+               "Accept": "text/event-stream"}
+    if account:
+        headers["chatgpt-account-id"] = account
+    url = _api_url()
+    written = []
+    try:
+        for i in range(max(1, args.count)):
+            lines = post_streaming(url, headers, payload)
+            imgs = extract_images(lines)
+            if not imgs:
+                _emit({"ok": False, "error": {
+                    "reason": "no_image_in_response",
+                    "message": "no image_generation_call in stream"}})
+                return 3
+            outdir = os.path.expanduser(args.out_dir)
+            os.makedirs(outdir, exist_ok=True)
+            path = os.path.join(outdir, f"{args.name}-{i+1:03d}.png")
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(imgs[0]))
+            written.append(path)
+    except urllib.error.HTTPError as e:
+        _emit({"ok": False, "error": {"reason": "http_error",
+               "message": f"{e.code} {e.reason}"}})
+        return 4
+    except urllib.error.URLError as e:
+        _emit({"ok": False, "error": {"reason": "network_error",
+               "message": str(e)}})
+        return 5
+    _emit({"ok": True, "files": written})
+    return 0
+
 if __name__ == "__main__":
     raise SystemExit(main())
