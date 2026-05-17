@@ -48,16 +48,30 @@ Reuse this folder for ALL generations/refines this conversation.
 4. Start the gallery: `bash SKILLDIR/scripts/start-server.sh <session-dir>`.
    It daemonizes itself and prints ONE JSON line with a `url` — run it
    directly (do NOT wrap in `&` or add sleeps) and read that line.
+   Lifetime is tab-anchored: it stays up while the browser tab is open and
+   frees the port by itself ~90s after the tab closes (or ~30min if never
+   opened — so it never squats a port forever). It is idempotent —
+   re-running it for the same session reuses the live server, or starts a
+   fresh one (NEW url) if the old one already expired. `stop-server.sh`
+   only forces it down early; you normally never need it.
+   If the user later says the URL won't open because they didn't look in
+   time, this is NOT an error: just re-run start-server.sh and give them
+   the new url. Never describe an expired idle gallery as a failure.
    Give the user the printed URL and say: review it; to change anything,
-   click 选择, drag a box on the image, type the fix, click 重新生成所选,
-   then come back and type **go**.
+   click an image to open it large, doodle over the area to change with the
+   black-and-white mosaic pen, type the fix in the note box, click 保存并返回,
+   then click 重新生成所选, and come back and type **go**.
 
 ## Refine loop
 When the user types `go` (or asks to regenerate):
-1. Read `<session>/annotations.json`. For each item, the marked image is the
-   `--ref-image`; build `--instruction` = "keep everything; change only the
-   marked region(s) <rects as rough position words>: <note>".
-2. Run `codex_image.py --ref-image <session>/images/<that> \
+1. Read `<session>/annotations.json`. For each item, use its `marked_image`
+   (a flattened PNG with the user's black-and-white mosaic mark burned in,
+   under `<session>/.server/marks/`) as the `--ref-image`. Build
+   `--instruction` = "Keep the entire image unchanged except the area
+   covered by the black-and-white mosaic mark; there, apply: <note>. Do
+   not reproduce the mosaic mark in the output." If an item has a note but
+   no `marked_image`, fall back to the plain image + the note.
+2. Run `codex_image.py --ref-image <session>/<marked_image> \
      --instruction "<...>" --out-dir <session>/images --name g<N>-v<next>`.
 3. The gallery live-reloads. Tell the user to review and iterate again, or
    confirm done; report final image paths.
@@ -78,6 +92,9 @@ Refine is model-guided, NOT pixel-exact inpainting — set this expectation.
 - "I'll just describe a static HTML, no server" → NO. Use start-server.sh so
   the gallery live-reloads and persists annotations.
 - "Refine = full fresh image" → NO. Pass the prior image via `--ref-image`.
+- Refining from the plain `images/<file>` when a `marked_image` exists → NO.
+  Always pass the saved `marked_image` (mosaic mark burned in) so the model
+  changes exactly the area the user doodled.
 - Icon/cutout request on a scenic or shadowed background → NO. Default to a
   flat chroma-key backdrop (#00B140 / #FF00FF) so it keys out cleanly.
 - Skipping the gallery because "the image looks fine" → still open it; the

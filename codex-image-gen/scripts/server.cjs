@@ -38,8 +38,21 @@ const URL_HOST = HOST === '127.0.0.1' ? 'localhost' : HOST;
 const SESSION_DIR = process.env.CIG_DIR || process.cwd();
 const IMAGES_DIR = path.join(SESSION_DIR, 'images');
 const STATE_DIR = path.join(SESSION_DIR, '.server');
+const MARKS_DIR = path.join(STATE_DIR, 'marks');
 const ANNOTATIONS_FILE = path.join(SESSION_DIR, 'annotations.json');
-let ownerPid = process.env.CIG_OWNER_PID ? Number(process.env.CIG_OWNER_PID) : null;
+
+// --- lifecycle: the gallery lives as long as a browser tab is watching it.
+// No owner-PID anchor (the launching shell is ephemeral under agents and
+// would kill the server instantly). Anchored on live WebSocket clients:
+//   * >=1 client            -> stay up (never die mid-use)
+//   * last client gone      -> exit after GRACE_MS (free the port)
+//   * never opened          -> exit after NOOPEN_MS (free the port)
+//   * silent/half-open WS    -> reaped by PING/PONG heartbeat
+// All windows are env-tunable; production defaults are long.
+const GRACE_MS = Number(process.env.CIG_GRACE_MS || 90000);
+const NOOPEN_MS = Number(process.env.CIG_NOOPEN_MS || 1800000);
+const HEARTBEAT_MS = Number(process.env.CIG_HEARTBEAT_MS || 30000);
+const LC_MS = Number(process.env.CIG_LC_MS || 10000);
 
 const MIME = { '.html':'text/html', '.js':'application/javascript',
   '.json':'application/json', '.png':'image/png', '.jpg':'image/jpeg',
@@ -58,7 +71,6 @@ function listImages() {
 }
 
 function handleRequest(req, res) {
-  touchActivity();
   if (req.method === 'GET' && req.url === '/') {
     const html = galleryTemplate.replace('</body>', helperScript + '\n</body>');
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -69,7 +81,8 @@ function handleRequest(req, res) {
     return res.end(JSON.stringify({ images: listImages() }));
   }
   if (req.method === 'GET' && req.url.startsWith('/images/')) {
-    const fp = path.join(IMAGES_DIR, path.basename(decodeURIComponent(req.url.slice(8))));
+    const rel = req.url.slice(8).split('?')[0];   // drop ?cache-buster
+    const fp = path.join(IMAGES_DIR, path.basename(decodeURIComponent(rel)));
     if (!fs.existsSync(fp)) { res.writeHead(404); return res.end('Not found'); }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(fp).toLowerCase()] || 'application/octet-stream' });
     return res.end(fs.readFileSync(fp));
@@ -78,9 +91,17 @@ function handleRequest(req, res) {
 }
 
 const clients = new Set();
+let everConnected = false;
+let lastClientGoneAt = null;
+
+function dropClient(sock) {
+  if (clients.delete(sock)) { try { sock.destroy(); } catch (_) {} }
+  if (clients.size === 0 && everConnected && lastClientGoneAt === null)
+    lastClientGoneAt = Date.now();
+}
 function broadcast(msg) {
   const frame = encodeFrame(OPCODES.TEXT, Buffer.from(JSON.stringify(msg)));
-  for (const sock of clients) { try { sock.write(frame); } catch (_) { clients.delete(sock); } }
+  for (const sock of clients) { try { sock.write(frame); } catch (_) { dropClient(sock); } }
 }
 function handleUpgrade(req, socket) {
   const key = req.headers['sec-websocket-key'];
@@ -88,24 +109,28 @@ function handleUpgrade(req, socket) {
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n' +
     'Connection: Upgrade\r\nSec-WebSocket-Accept: ' + computeAcceptKey(key) + '\r\n\r\n');
   let buf = Buffer.alloc(0);
+  socket._cigAlive = true;
   clients.add(socket);
+  everConnected = true;
+  lastClientGoneAt = null;
   socket.on('data', (chunk) => {
     buf = Buffer.concat([buf, chunk]);
     while (buf.length) {
-      let r; try { r = decodeFrame(buf); } catch (_) { clients.delete(socket); return socket.destroy(); }
+      let r; try { r = decodeFrame(buf); } catch (_) { return dropClient(socket); }
       if (!r) break;
       buf = buf.slice(r.bytesConsumed);
+      socket._cigAlive = true;
       if (r.opcode === OPCODES.TEXT) handleMessage(r.payload.toString());
-      else if (r.opcode === OPCODES.CLOSE) { clients.delete(socket); return socket.end(); }
+      else if (r.opcode === OPCODES.CLOSE) { try { socket.end(); } catch (_) {} return dropClient(socket); }
       else if (r.opcode === OPCODES.PING) socket.write(encodeFrame(OPCODES.PONG, r.payload));
+      // PONG: liveness already refreshed above.
     }
   });
-  socket.on('close', () => clients.delete(socket));
-  socket.on('error', () => clients.delete(socket));
+  socket.on('close', () => dropClient(socket));
+  socket.on('error', () => dropClient(socket));
 }
 function handleMessage(text) {
   let ev; try { ev = JSON.parse(text); } catch (_) { return; }
-  touchActivity();
   if (ev.type === 'annotations') {
     const f = saveAnnotations(ev);
     console.log(JSON.stringify({ type: 'annotations-saved',
@@ -113,14 +138,23 @@ function handleMessage(text) {
   }
 }
 
-let lastActivity = Date.now();
-function touchActivity() { lastActivity = Date.now(); }
-const IDLE_MS = 30 * 60 * 1000;
-
 function saveAnnotations(ev) {
   if (!fs.existsSync(STATE_DIR)) fs.mkdirSync(STATE_DIR, { recursive: true });
+  const items = (ev.items || []).map((it) => {
+    const out = { image: it.image, strokes: it.strokes || [],
+      note: (it.note || '').trim() };
+    const m = /^data:image\/png;base64,(.+)$/.exec(it.markedPng || '');
+    if (m && it.image) {
+      if (!fs.existsSync(MARKS_DIR)) fs.mkdirSync(MARKS_DIR, { recursive: true });
+      const base = path.basename(String(it.image)).replace(/\.[^.]+$/, '');
+      const rel = path.join('.server', 'marks', base + '.marked.png');
+      fs.writeFileSync(path.join(SESSION_DIR, rel), Buffer.from(m[1], 'base64'));
+      out.marked_image = rel;   // pass THIS to codex_image.py --ref-image
+    }
+    return out;
+  });
   fs.writeFileSync(ANNOTATIONS_FILE,
-    JSON.stringify({ savedAt: Date.now(), items: ev.items || [] }, null, 2));
+    JSON.stringify({ savedAt: Date.now(), items }, null, 2));
   return ANNOTATIONS_FILE;
 }
 function startServer() {
@@ -140,20 +174,40 @@ function startServer() {
     clearTimeout(debounce.get(fn));
     debounce.set(fn, setTimeout(() => {
       debounce.delete(fn);
-      touchActivity();
       console.log(JSON.stringify({ type: 'images-changed' }));
       broadcast({ type: 'reload' });
     }, 120));
   });
   watcher.on('error', () => {});
-  function ownerAlive() {
-    if (!ownerPid) return true;
-    try { process.kill(ownerPid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+
+  const startedAt = Date.now();
+  let hb, lc, down = false;
+  function shutdown() {
+    if (down) return;
+    down = true;
+    clearInterval(hb); clearInterval(lc);
+    try { watcher.close(); } catch (_) {}
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
   }
-  const lc = setInterval(() => {
-    if (!ownerAlive()) { watcher.close(); server.close(() => process.exit(0)); }
-    else if (Date.now() - lastActivity > IDLE_MS) { watcher.close(); server.close(() => process.exit(0)); }
-  }, 60000);
+  hb = setInterval(() => {
+    for (const s of clients) {
+      if (s._cigAlive === false) { dropClient(s); continue; }
+      s._cigAlive = false;
+      try { s.write(encodeFrame(OPCODES.PING, Buffer.alloc(0))); }
+      catch (_) { dropClient(s); }
+    }
+  }, HEARTBEAT_MS);
+  hb.unref();
+  lc = setInterval(() => {
+    if (clients.size > 0) return;            // a tab is watching -> stay up
+    const now = Date.now();
+    if (!everConnected) {
+      if (now - startedAt > NOOPEN_MS) shutdown();   // never opened
+    } else if (lastClientGoneAt !== null && now - lastClientGoneAt > GRACE_MS) {
+      shutdown();                                     // tab closed -> free port
+    }
+  }, LC_MS);
   lc.unref();
   return server;
 }
