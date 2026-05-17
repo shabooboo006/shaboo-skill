@@ -9,21 +9,29 @@ vm.createContext(sandbox);
 vm.runInContext(src, sandbox);
 const L = sandbox.window.CIG_LOGIC;
 
-// normalize a pixel rect against a rendered image box -> 0..1 coords
-const r = L.normalizeRect({x:50,y:20,w:100,h:40}, {width:200,height:100});
-assert.strictEqual(r.x, 0.25);
-assert.strictEqual(r.y, 0.2);
-assert.strictEqual(r.w, 0.5);
-assert.strictEqual(r.h, 0.4);
+// normalize a pixel point against the rendered image box -> 0..1 coords
+const p = L.normalizePoint({ x: 50, y: 20 }, { width: 200, height: 100 });
+assert.strictEqual(p.x, 0.25);
+assert.strictEqual(p.y, 0.2);
 
 // build the annotations payload from the in-memory marks map
-const marks = { 'g1-v1-001.png': { rects:[r], note:'greener' } };
+const stroke = [{ x: 0.1, y: 0.2 }, { x: 0.3, y: 0.4 }];
+const marks = { 'g1-v1-001.png': { strokes: [stroke], note: 'greener',
+  markedPng: 'data:image/png;base64,AAAA' } };
 const payload = L.buildAnnotationsPayload(marks);
 assert.strictEqual(payload.type, 'annotations');
 assert.strictEqual(payload.items[0].image, 'g1-v1-001.png');
 assert.strictEqual(payload.items[0].note, 'greener');
+assert.deepStrictEqual(payload.items[0].strokes[0], stroke);
+assert.strictEqual(payload.items[0].markedPng, 'data:image/png;base64,AAAA');
 assert.strictEqual(payload.items.length, 1);
 
-// images with no marks are excluded
-assert.strictEqual(L.buildAnnotationsPayload({ 'x.png': { rects:[], note:'' } }).items.length, 0);
+// a note alone (no strokes) is still included
+assert.strictEqual(
+  L.buildAnnotationsPayload({ 'n.png': { strokes: [], note: 'x' } })
+    .items.length, 1);
+// images with neither strokes nor note are excluded
+assert.strictEqual(
+  L.buildAnnotationsPayload({ 'x.png': { strokes: [], note: '' } })
+    .items.length, 0);
 console.log('helper logic tests passed');

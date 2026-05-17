@@ -6,35 +6,57 @@
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,-apple-system,sans-serif;background:#f5f5f7;color:#1d1d1f}
   @media (prefers-color-scheme:dark){body{background:#1d1d1f;color:#f5f5f7}}
-  .bar{position:sticky;top:0;display:flex;justify-content:space-between;
+  .bar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;
     align-items:center;padding:.6rem 1.2rem;background:rgba(127,127,127,.12);
     backdrop-filter:blur(8px);border-bottom:1px solid rgba(127,127,127,.25)}
   .bar h1{font-size:.9rem;font-weight:600}
   .bar .actions{display:flex;gap:.5rem;align-items:center}
   button{border:1px solid rgba(127,127,127,.4);background:transparent;
     color:inherit;padding:.4rem .9rem;border-radius:8px;cursor:pointer;font-size:.85rem}
+  button:hover{background:rgba(127,127,127,.15)}
   #regenerate{background:#0a84ff;color:#fff;border-color:#0a84ff}
+  button.primary{background:#0a84ff;color:#fff;border-color:#0a84ff}
   #status{font-size:.75rem;opacity:.7}
-  #app{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));
+  #app{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));
     gap:1rem;padding:1.2rem}
   .card{background:rgba(127,127,127,.08);border:1px solid rgba(127,127,127,.25);
-    border-radius:12px;overflow:hidden}
-  .imgwrap{position:relative;line-height:0}
-  .imgwrap img{width:100%;display:block}
-  .imgwrap canvas{position:absolute;left:0;top:0;pointer-events:none}
-  body.selecting .imgwrap{cursor:crosshair}
-  .meta{display:flex;flex-direction:column;gap:.4rem;padding:.7rem}
-  .meta span{font-size:.75rem;opacity:.6}
-  .note{width:100%;padding:.45rem;border-radius:6px;
-    border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit}
+    border-radius:12px;overflow:hidden;cursor:pointer;transition:transform .12s}
+  .card:hover{transform:translateY(-2px)}
+  .thumb{position:relative;line-height:0}
+  .thumb img{width:100%;display:block}
+  .badge{position:absolute;top:.5rem;right:.5rem;background:#0a84ff;color:#fff;
+    font-size:.7rem;padding:.15rem .5rem;border-radius:999px}
+  .meta{padding:.7rem;font-size:.78rem}
+  .meta span{opacity:.55;font-size:.72rem}
+
+  /* focus overlay (centered, enlarged, doodle) */
+  #focus{position:fixed;inset:0;z-index:10;display:none}
+  #focus.show{display:flex;align-items:center;justify-content:center}
+  .fbackdrop{position:absolute;inset:0;background:rgba(0,0,0,.78)}
+  .fbox{position:relative;display:flex;flex-direction:column;gap:.6rem;
+    max-width:94vw;max-height:94vh}
+  .ftools{display:flex;gap:.5rem;align-items:center;color:#fff}
+  .ftitle{font-size:.85rem;opacity:.85}
+  .fspacer{flex:1}
+  .fstage{position:relative;line-height:0;display:flex;
+    align-items:center;justify-content:center}
+  .fimg{max-width:92vw;max-height:80vh;display:block;
+    box-shadow:0 8px 40px rgba(0,0,0,.5);border-radius:6px}
+  .fcanvas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    cursor:crosshair;touch-action:none}
+  .fnote{width:100%;padding:.55rem .7rem;border-radius:8px;font-size:.9rem;
+    border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);
+    color:#fff;font-family:inherit;line-height:1.45;resize:none;
+    min-height:2.5rem;max-height:40vh;overflow-y:auto;
+    white-space:pre-wrap;word-break:break-word;display:block}
+  .fnote::placeholder{color:rgba(255,255,255,.6)}
 </style>
 </head>
 <body>
   <div class="bar">
     <h1>codex-image-gen — 本次会话生成结果</h1>
     <div class="actions">
-      <span id="status">选择区域并填写修改说明，然后点击重新生成</span>
-      <button id="toggle-select">选择</button>
+      <span id="status">点击任一图片放大，用黑白马赛克笔涂抹要修改的区域，再点重新生成</span>
       <button id="regenerate">重新生成所选</button>
     </div>
   </div>
