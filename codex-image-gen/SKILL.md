@@ -1,6 +1,6 @@
 ---
 name: codex-image-gen
-description: Use when the user wants to generate, create, draw, or design an image, or iterate/refine a generated image, using the local codex login (no OpenAI API key). Triggers on image/logo/poster/thumbnail/illustration/concept-art requests and on "regenerate / change this part of the image".
+description: Use when the deliverable is an image — generate a logo, icon, poster, thumbnail, avatar, illustration, or concept art — or when refining one this skill made ("regenerate / change this part of the image"). Works via the local codex login, no OpenAI API key. Also covers the image-generation step inside a sibling skill's task (image-to-code builds websites FROM images; MAKING the image is this skill).
 ---
 
 # codex-image-gen
@@ -11,6 +11,11 @@ prompt library and a live HTML gallery for marking regions and regenerating.
 ## When to use
 - Any request to make/generate/draw/design an image or visual asset.
 - Any request to refine, fix, or change part of an image this skill made.
+- The image-generation step inside another skill's task (image-to-code and
+  friends BUILD FROM images; MAKING the image is this skill). If the user
+  named the other skill, announce the hand-off in one line — "generating the
+  image with codex-image-gen" — silent switches make users ask which tool
+  made what.
 Do not use a different image method when this applies.
 
 ## Setup check (once per session)
@@ -31,36 +36,52 @@ Reuse this folder for ALL generations/refines this conversation.
 `images/g<N>-v<N>-<NNN>.png`.
 
 ## Generate flow
-1. Classify the request (see `references/prompting.md` + `prompt-library.md`).
-   Use `references/fetch-more.md` only for niche categories.
-   Icon/logo/cutout-bound asset (web/favicon/app/iOS/Android/PC icon)?
-   Use the `Icon — …` templates and DEFAULT to a flat chroma-key backdrop
-   (`#00B140` green, or `#FF00FF` if the subject is green) so it keys out for
-   later 抠图. State the backdrop color in the summary.
-2. Compose the prompt. Print a CONCISE key-point summary
-   (subject / style / composition / text / constraints) — not the raw prompt.
-   Ask the user to confirm or tweak. Do not generate before confirmation.
-3. On confirm: append the prompt + summary to `prompts/g<N>.md`, then run
+1. Classify the request (see `references/prompting.md` + `prompt-library.md`;
+   `fetch-more.md` only for niche categories). Cutout-bound asset — an
+   icon/logo/sticker that will be background-removed and composited
+   elsewhere? Chroma-key backdrop per `prompting.md`; state the color in the
+   summary. If the backdrop itself ships (full-bleed avatar, poster), design
+   the real backdrop instead.
+2. Grounded on an existing/approved image (brand-mark variations, "same
+   subject, new colorway")? Pass it via `--ref-image` + `--instruction` even
+   for the first generation. codex REDRAWS a reference, it does not edit it:
+   geometry drifts and colors land close-not-exact. Use it to pick a
+   direction; derive pixel-exact finals programmatically from the approved
+   master. **Direction, not pixels** — say so in the summary.
+3. Compose the prompt(s). Print ONE concise key-point summary (subject /
+   style / composition / text / constraints; a batch gets one summary
+   listing every candidate) — not the raw prompt. If the request already
+   pins subject, style, and use (a fully specified directive or an
+   already-approved direction), proceed right after printing it; otherwise
+   ask to confirm or tweak and wait.
+4. Append prompt + summary to `prompts/g<N>.md`, then run
    `python3 SKILLDIR/scripts/codex_image.py --prompt "<final>" \
      --out-dir <session>/images --name g<N>-v1`
-   (add `--count`, `--size`, `--quality` as asked). Parse the JSON line;
-   on `ok:false` surface `error.message` and the remediation.
-4. Start the gallery: `bash SKILLDIR/scripts/start-server.sh <session-dir>`.
-   It daemonizes itself and prints ONE JSON line with a `url` — run it
-   directly (do NOT wrap in `&` or add sleeps) and read that line.
-   Lifetime is tab-anchored: it stays up while the browser tab is open and
-   frees the port by itself ~90s after the tab closes (or ~30min if never
-   opened — so it never squats a port forever). It is idempotent —
-   re-running it for the same session reuses the live server, or starts a
-   fresh one (NEW url) if the old one already expired. `stop-server.sh`
-   only forces it down early; you normally never need it.
-   If the user later says the URL won't open because they didn't look in
-   time, this is NOT an error: just re-run start-server.sh and give them
-   the new url. Never describe an expired idle gallery as a failure.
-   Give the user the printed URL and say: review it; to change anything,
-   click an image to open it large, doodle over the area to change with the
-   black-and-white mosaic pen, type the fix in the note box, click 保存并返回,
-   then click 重新生成所选, and come back and type **go**.
+   (add `--count`, `--size`, `--quality` as asked). The script retries
+   transient network drops itself (`attempts` in its JSON; chatgpt.com TLS
+   resets are routine) — a surfaced `network_error` already survived
+   retries, so re-run once before diagnosing deeper. For a batch, launch
+   ONE background call per image so failures surface per item, and tell the
+   user what is generating and the wait (~60–90s per image). Parse the JSON
+   line; on `ok:false` surface `error.message`.
+5. Start the gallery: `bash SKILLDIR/scripts/start-server.sh <session-dir>`.
+   It daemonizes and prints ONE JSON line with a `url` — run it directly
+   (no `&`, no sleeps) and read that line. It is idempotent and frees its
+   port after the tab closes; if the URL won't open later, re-run it and
+   hand over the NEW url — an expired gallery is normal, never a failure
+   (lifecycle details: `references/codex-image-api.md`).
+   Exception: if the user is already reviewing in a live page this
+   conversation set up, presenting there is fine — but region-marked refine
+   lives in the gallery, so start it and give the url the moment the user
+   wants part of an image changed.
+   Tell the user: review it; to change anything, click an image to open it
+   large, doodle over the area with the black-and-white mosaic pen, type the
+   fix in the note box, click 保存并返回, then 重新生成所选, and come back
+   and type **go**.
+6. Deliver with provenance, one line per file: generated by codex-image-gen
+   (`images/g1-v1-001.png`) vs derived programmatically from `<master>`.
+   With several image tools installed, users otherwise have to ask which
+   made what.
 
 ## Refine loop
 When the user types `go` (or asks to regenerate):
@@ -73,15 +94,17 @@ When the user types `go` (or asks to regenerate):
    no `marked_image`, fall back to the plain image + the note.
 2. Run `codex_image.py --ref-image <session>/<marked_image> \
      --instruction "<...>" --out-dir <session>/images --name g<N>-v<next>`.
-3. The gallery live-reloads. Tell the user to review and iterate again, or
-   confirm done; report final image paths.
+3. The round is complete when EVERY annotations.json item has a new
+   `v<next>` image or a surfaced error. The gallery live-reloads; tell the
+   user to review and iterate again, or confirm done; report final paths
+   with provenance.
 Refine is model-guided, NOT pixel-exact inpainting — set this expectation.
 
 ## Hard rules / red flags — STOP if you catch yourself
 - "I'll just use an OpenAI API key" → NO. This skill uses the codex login.
   Auth resolves itself; if it fails, the fix is `codex login`, nothing else.
-- "I'll generate before the user confirms the prompt" → NO. Always summarize
-  and wait.
+- Generating with no key-point summary printed → NO. The summary always
+  precedes generation; only the *waiting* is conditional (step 3).
 - "I'll make a new run folder for each image this conversation" → NO. One
   session UUID folder per conversation; reuse it.
 - Composing prompts or writing `prompts/`/`images/` before resolving
@@ -89,21 +112,23 @@ Refine is model-guided, NOT pixel-exact inpainting — set this expectation.
 - "I'll background start-server.sh with &/sleep so it doesn't block" → NO.
   It already daemonizes and prints the `url` JSON line; run it directly
   and read that line.
-- "I'll just describe a static HTML, no server" → NO. Use start-server.sh so
-  the gallery live-reloads and persists annotations.
+- User wants part of an image changed but has no gallery url → NO. Region
+  refine needs the gallery; start it and hand over the url.
 - "Refine = full fresh image" → NO. Pass the prior image via `--ref-image`.
 - Refining from the plain `images/<file>` when a `marked_image` exists → NO.
   Always pass the saved `marked_image` (mosaic mark burned in) so the model
   changes exactly the area the user doodled.
-- Icon/cutout request on a scenic or shadowed background → NO. Default to a
-  flat chroma-key backdrop (#00B140 / #FF00FF) so it keys out cleanly.
-- Skipping the gallery because "the image looks fine" → still open it; the
-  refine loop depends on it.
+- Promising pixel-exact colors/geometry from `--ref-image` → NO. codex
+  redraws: direction, not pixels; exact finals are derived programmatically.
+- Cutout-bound asset on a scenic or shadowed background → NO. Chroma-key
+  backdrop per `prompting.md`.
+- Quietly replacing a user-named sibling skill (image-to-code etc.) → NO.
+  Announce the hand-off in one line, then proceed here.
 
 ## Files
-- `scripts/codex_image.py` — generator (auth/SSE/refine). `--help` for flags.
+- `scripts/codex_image.py` — generator (auth/SSE/refine/retries). `--help`.
 - `scripts/start-server.sh <dir>` / `stop-server.sh <dir>` — gallery server.
-- `references/codex-image-api.md` — backend + troubleshooting.
+- `references/codex-image-api.md` — backend, retries, gallery lifecycle.
 - `references/prompting.md`, `prompt-library.md`, `fetch-more.md` — prompts.
 
 `SKILLDIR` = this skill's directory.

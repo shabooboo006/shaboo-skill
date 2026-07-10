@@ -118,6 +118,10 @@ def build_arg_parser():
     ap.add_argument("--instruction")
     ap.add_argument("--auth-file", default="~/.codex/auth.json")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--retries", type=int,
+                    default=int(os.environ.get("CIG_RETRIES", "2")),
+                    help="extra attempts on transient failures "
+                         "(network / HTTP 5xx / empty stream)")
     return ap
 
 def main(argv=None):
@@ -183,6 +187,34 @@ def post_streaming(url, headers, payload):
     for chunk in iter(lambda: resp.readline(), b""):
         yield chunk.decode("utf-8", "replace").rstrip("\n")
 
+_EXIT_CODE = {"no_image_in_response": 3, "http_error": 4, "network_error": 5}
+
+def _attempt_image(url, headers, payload, retries):
+    """One image with transient-failure retries (chatgpt.com drops TLS
+    mid-stream routinely). Returns (b64_image, attempts) or raises the
+    terminal error as ("reason", "message", attempts) via _RunError."""
+    last = None
+    for attempt in range(1, retries + 2):
+        try:
+            imgs = extract_images(post_streaming(url, headers, payload))
+            if imgs:
+                return imgs[0], attempt
+            last = ("no_image_in_response",
+                    "no image_generation_call in stream")
+        except urllib.error.HTTPError as e:
+            last = ("http_error", f"{e.code} {e.reason}")
+            if e.code < 500:
+                raise _RunError(*last, attempt)   # 4xx: retry won't fix it
+        except (urllib.error.URLError, OSError) as e:
+            last = ("network_error", str(e))
+        if attempt <= retries:
+            time.sleep(min(2 * attempt, 5))
+    raise _RunError(*last, retries + 1)
+
+class _RunError(Exception):
+    def __init__(self, reason, message, attempts):
+        self.reason, self.message, self.attempts = reason, message, attempts
+
 def _run(args, payload):
     try:
         kind, token, account = resolve_auth(args.auth_file)
@@ -196,31 +228,24 @@ def _run(args, payload):
         headers["chatgpt-account-id"] = account
     url = _api_url()
     written = []
-    try:
-        # one image per call by design; --count makes N sequential calls
-        for i in range(max(1, args.count)):
-            lines = post_streaming(url, headers, payload)
-            imgs = extract_images(lines)
-            if not imgs:
-                _emit({"ok": False, "error": {
-                    "reason": "no_image_in_response",
-                    "message": "no image_generation_call in stream"}})
-                return 3
-            outdir = os.path.expanduser(args.out_dir)
-            os.makedirs(outdir, exist_ok=True)
-            path = os.path.join(outdir, f"{args.name}-{i+1:03d}.png")
-            with open(path, "wb") as f:
-                f.write(base64.b64decode(imgs[0]))
-            written.append(path)
-    except urllib.error.HTTPError as e:
-        _emit({"ok": False, "error": {"reason": "http_error",
-               "message": f"{e.code} {e.reason}"}})
-        return 4
-    except urllib.error.URLError as e:
-        _emit({"ok": False, "error": {"reason": "network_error",
-               "message": str(e)}})
-        return 5
-    _emit({"ok": True, "files": written})
+    attempts = 0
+    # one image per call by design; --count makes N sequential calls
+    for i in range(max(1, args.count)):
+        try:
+            b64, n = _attempt_image(url, headers, payload, args.retries)
+        except _RunError as e:
+            _emit({"ok": False, "error": {
+                "reason": e.reason, "message": e.message,
+                "attempts": attempts + e.attempts}})
+            return _EXIT_CODE[e.reason]
+        attempts += n
+        outdir = os.path.expanduser(args.out_dir)
+        os.makedirs(outdir, exist_ok=True)
+        path = os.path.join(outdir, f"{args.name}-{i+1:03d}.png")
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(b64))
+        written.append(path)
+    _emit({"ok": True, "files": written, "attempts": attempts})
     return 0
 
 if __name__ == "__main__":

@@ -130,6 +130,7 @@ def test_run_writes_files(monkeypatch, tmp_path):
 def test_run_no_image_errors(monkeypatch, tmp_path, capsys):
     authf = tmp_path / "auth.json"
     authf.write_text(json.dumps({"OPENAI_API_KEY": "sk-x", "tokens": {}}))
+    monkeypatch.setattr(ci.time, "sleep", lambda s: None)  # empty stream retries
     monkeypatch.setattr(ci, "post_streaming",
         lambda *a, **k: iter(['data: {"type":"response.created"}']))
     rc = ci.main(["--prompt", "p", "--auth-file", str(authf),
@@ -140,3 +141,120 @@ def test_run_no_image_errors(monkeypatch, tmp_path, capsys):
 
 def test_token_expired_true_when_exp_not_numeric():
     assert ci.is_token_expired(_jwt("1900000000")) is True  # string exp -> expired
+
+# ---- transient-failure retry (evidence: real-session g4 SSL EOF needed a
+# hand-rolled agent retry; chatgpt.com TLS EOF is a recurring condition) ----
+
+_PNG = base64.b64encode(b"\x89PNG-fake").decode()
+_GOOD = 'data: {"type":"image_generation_call","result":"' + _PNG + '"}'
+
+def _auth(tmp_path):
+    authf = tmp_path / "auth.json"
+    authf.write_text(json.dumps({"OPENAI_API_KEY": "sk-x", "tokens": {}}))
+    return str(authf)
+
+def _no_sleep(monkeypatch):
+    slept = []
+    monkeypatch.setattr(ci.time, "sleep", lambda s: slept.append(s))
+    return slept
+
+def _last_json(capsys):
+    return json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+
+def test_run_retries_transient_network_error(monkeypatch, tmp_path, capsys):
+    calls = {"n": 0}
+    def flaky(url, headers, payload):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ci.urllib.error.URLError(
+                "SSL: UNEXPECTED_EOF_WHILE_READING")
+        return iter((_GOOD,))
+    monkeypatch.setattr(ci, "post_streaming", flaky)
+    slept = _no_sleep(monkeypatch)
+    rc = ci.main(["--prompt", "p", "--auth-file", _auth(tmp_path),
+                  "--out-dir", str(tmp_path)])
+    out = _last_json(capsys)
+    assert rc == 0 and out["ok"] is True
+    assert out["attempts"] == 2 and calls["n"] == 2
+    assert len(slept) == 1  # backed off once between attempts
+
+def test_run_retries_midstream_ssl_error(monkeypatch, tmp_path, capsys):
+    import ssl
+    calls = {"n": 0}
+    def flaky(url, headers, payload):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            def gen():
+                yield 'data: {"type":"response.created"}'
+                raise ssl.SSLError("UNEXPECTED_EOF_WHILE_READING")
+            return gen()
+        return iter((_GOOD,))
+    monkeypatch.setattr(ci, "post_streaming", flaky)
+    _no_sleep(monkeypatch)
+    rc = ci.main(["--prompt", "p", "--auth-file", _auth(tmp_path),
+                  "--out-dir", str(tmp_path)])
+    out = _last_json(capsys)
+    assert rc == 0 and out["ok"] is True and out["attempts"] == 2
+
+def test_run_network_error_exhausts_retries(monkeypatch, tmp_path, capsys):
+    calls = {"n": 0}
+    def dead(url, headers, payload):
+        calls["n"] += 1
+        raise ci.urllib.error.URLError("tls handshake eof")
+    monkeypatch.setattr(ci, "post_streaming", dead)
+    _no_sleep(monkeypatch)
+    rc = ci.main(["--prompt", "p", "--auth-file", _auth(tmp_path),
+                  "--out-dir", str(tmp_path)])
+    out = _last_json(capsys)
+    assert rc == 5 and out["ok"] is False
+    assert out["error"]["reason"] == "network_error"
+    assert calls["n"] == 3 and out["error"]["attempts"] == 3  # 1 + 2 retries
+
+def test_run_retries_http_5xx_but_not_4xx(monkeypatch, tmp_path, capsys):
+    import urllib.error
+    calls = {"n": 0}
+    def flaky(url, headers, payload):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise urllib.error.HTTPError(url, 502, "Bad Gateway", None, None)
+        return iter((_GOOD,))
+    monkeypatch.setattr(ci, "post_streaming", flaky)
+    _no_sleep(monkeypatch)
+    rc = ci.main(["--prompt", "p", "--auth-file", _auth(tmp_path),
+                  "--out-dir", str(tmp_path)])
+    assert rc == 0 and _last_json(capsys)["attempts"] == 2
+
+    calls["n"] = 0
+    def unauthorized(url, headers, payload):
+        calls["n"] += 1
+        raise urllib.error.HTTPError(url, 401, "Unauthorized", None, None)
+    monkeypatch.setattr(ci, "post_streaming", unauthorized)
+    rc = ci.main(["--prompt", "p", "--auth-file", _auth(tmp_path),
+                  "--out-dir", str(tmp_path)])
+    out = _last_json(capsys)
+    assert rc == 4 and out["error"]["reason"] == "http_error"
+    assert calls["n"] == 1  # 4xx is not retryable
+
+def test_run_retries_empty_stream(monkeypatch, tmp_path, capsys):
+    calls = {"n": 0}
+    def flaky(url, headers, payload):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return iter(('data: {"type":"response.created"}',))
+        return iter((_GOOD,))
+    monkeypatch.setattr(ci, "post_streaming", flaky)
+    _no_sleep(monkeypatch)
+    rc = ci.main(["--prompt", "p", "--auth-file", _auth(tmp_path),
+                  "--out-dir", str(tmp_path)])
+    assert rc == 0 and _last_json(capsys)["attempts"] == 2
+
+def test_run_retries_flag_zero_disables(monkeypatch, tmp_path, capsys):
+    calls = {"n": 0}
+    def dead(url, headers, payload):
+        calls["n"] += 1
+        raise ci.urllib.error.URLError("tls handshake eof")
+    monkeypatch.setattr(ci, "post_streaming", dead)
+    _no_sleep(monkeypatch)
+    rc = ci.main(["--prompt", "p", "--auth-file", _auth(tmp_path),
+                  "--out-dir", str(tmp_path), "--retries", "0"])
+    assert rc == 5 and calls["n"] == 1
