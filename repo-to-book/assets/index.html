@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{BOOK_TITLE}}</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <div id="progress-bar"></div>
+
+  <nav class="site-nav">
+    <a class="book-title" href="index.html">{{BOOK_TITLE}}</a>
+    <div class="nav-links">
+      <a class="tool-btn" href="{{PDF_FILE}}" download>⬇ PDF</a>
+      <button class="tool-btn" id="theme-toggle" title="明暗切换">🌙</button>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <h1>{{BOOK_TITLE}}</h1>
+    <div class="formula">{{FORMULA}}</div>
+  </header>
+
+  <main>
+    <figure class="infographic infographic-index">
+      {{INFOGRAPHIC}}
+    </figure>
+
+    <!-- 双轨入口：技术轨 chapterN.html / 产品轨 chapterPN.html；卡片写法见 site-guide -->
+    <h2 class="track-title">🔧 技术轨 · 面向工程师</h2>
+    <section class="chapter-grid">
+      {{CHAPTER_CARDS}}
+    </section>
+
+    <h2 class="track-title">🧭 产品轨 · 面向 AI 产品经理</h2>
+    <section class="chapter-grid">
+      {{PRODUCT_CARDS}}
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    {{BOOK_TITLE}} · 由可运行实验支撑的开源项目学习教材 · 上游锚点 {{UPSTREAM_SHA}}
+  </footer>
+
+  <button id="back-top" title="回到顶部">↑</button>
+  <script src="assets/site.js"></script>
+</body>
+</html>
