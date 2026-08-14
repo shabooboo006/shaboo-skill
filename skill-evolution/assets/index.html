@@ -21,13 +21,18 @@
   <header class="hero">
     <h1>{{TITLE}}</h1>
     <p class="tagline">{{TAGLINE}}</p>
-    <div class="meta">{{UPSTREAM_META}} · <a href="{{PDF_FILE}}">📄 PDF 版</a></div>
+    <div class="meta">{{UPSTREAM_META}} · <a href="guide.html">📖 从前置导读开始</a> · <a href="{{PDF_FILE}}">📄 PDF 版</a></div>
   </header>
 
   <main>
     <figure class="infographic infographic-index">
       {{INFOGRAPHIC}}
     </figure>
+
+    <h2 class="section-title">🎯 战法 playbook</h2>
+    <section class="skill-grid">
+      {{PRACTICE_CARDS}}
+    </section>
 
     <h2 class="section-title">📅 追踪时间线</h2>
     <ul class="timeline">
@@ -61,5 +66,16 @@
   <h3>wayfinder</h3>
   <p>一句话画像</p>
   <div class="badges"><span class="badge filled">正式</span><span class="badge">改名 ×1</span><span class="badge">迭代 12</span></div>
+</a>
+-->
+<!-- 战法卡片模板（{{PRACTICE_CARDS}}，最后一张固定指向总表）：
+<a class="skill-card" href="practice-触发与命名.html">
+  <h3>触发与命名</h3>
+  <p>这个主题下最有用的一条主张</p>
+  <div class="badges"><span class="badge filled">官方 ×2</span><span class="badge">作者明说 ×3</span><span class="badge">7 条</span></div>
+</a>
+<a class="skill-card" href="practice-index.html">
+  <h3>📇 全部战法总表</h3>
+  <p>N 条 · M 个主题 · 含信源名单</p>
 </a>
 -->

@@ -1,11 +1,21 @@
 # HTML 阅读站与 PDF 生成规范
 
-多页静态站：`site/index.html`（总览）+ `site/skill-{skill名}.html`（每个深度
-追踪 skill 的演化页）+ `site/report-{YYYY-MM-DD}.html`（每期报告页）+
-`site/print.html`（全集单文件，专供 PDF 打印）。骨架用本 skill 的
-`assets/index.html`、`assets/page.html`（演化页/报告页共用）、
-`assets/print.html`；`assets/style.css` 与 `assets/site.js` **原样复制**到
-`site/assets/`——克莱因蓝主题与交互行为是产品标识，不现场改配色、不改脚本。
+> 目录：五种页面与骨架 · 占位符 · 左侧目录 · 内置交互 · markdown→HTML 转换 ·
+> 信息图 · PDF 生成 · 验收
+
+多页静态站，五种页面：
+
+| 页面 | 文件 | 骨架 |
+|---|---|---|
+| 总览 | `site/index.html` | `assets/index.html` |
+| 导读 | `site/guide.html` | `assets/page.html` |
+| 编年史 | `site/skill-{skill名}.html` | `assets/page.html` |
+| 战法 | `site/practice-{主题}.html`；总表 `practice-index.html`（末尾接 SOURCES 信源名单） | `assets/page.html` |
+| 每期报告 | `site/report-{YYYY-MM-DD}.html` | `assets/page.html` |
+| PDF 源 | `site/print.html`（全集单文件） | `assets/print.html` |
+
+`assets/style.css` 与 `assets/site.js` **原样复制**到 `site/assets/`——克莱因蓝
+主题与交互行为是产品标识，不现场改配色、不改脚本。
 
 ## 占位符
 
@@ -18,7 +28,7 @@
 | `{{CONTENT}}` | 正文转换后的 HTML |
 | `{{PREV}}` / `{{NEXT}}` | 报告页的上一期/下一期 `<a>`，**必须带 `rel="prev"`/`rel="next"`**（←/→ 快捷键依赖）；无则填空串（CSS 已隐藏空项） |
 | `{{TAGLINE}}` | 一句话：为什么迭代史值得学（index 与 print） |
-| `{{TIMELINE_ITEMS}}` / `{{SKILL_CARDS}}` | （仅 index）时间线条目 / skill 卡片，写法见骨架尾部注释 |
+| `{{TIMELINE_ITEMS}}` / `{{SKILL_CARDS}}` / `{{PRACTICE_CARDS}}` | （仅 index）时间线条目 / skill 卡片 / 战法卡片，三种写法都在骨架尾部注释里 |
 | `{{UPSTREAM_META}}` | （仅 index）`{owner}/{repo} · 锚点 {短SHA} · 第 {n} 期` |
 | `{{PDF_FILE}}` | （仅 index）PDF 相对路径，如 `../<repo名>-evolution.pdf` |
 | `{{UPSTREAM_SHA}}` / `{{DATE}}` / `{{PRINT_TOC}}` / `{{PRINT_CONTENT}}` | （仅 print.html）锚点 / 生成日期 / 目录 / 全集正文 |
@@ -28,12 +38,18 @@
 所有内容页填入**同一份**站内目录；当前页高亮、页内 h2/h3 小节子目录与滚动
 跟随由 site.js 在浏览器端自动完成，生成时不用管：
 
+顺序固定：总览 → 导读 → 战法 → 编年史 → 报告（报告倒序，最新在上）。
+
 ```html
 <a class="toc-ch" href="index.html">🏠 总览</a>
-<div class="toc-track">📅 追踪报告</div>
-<a class="toc-ch" href="report-2026-08-04.html">2026-08-04 · 第 1 期</a>
+<a class="toc-ch" href="guide.html">📖 前置导读</a>
+<div class="toc-track">🎯 战法 playbook</div>
+<a class="toc-ch" href="practice-index.html">总表</a>
+<a class="toc-ch" href="practice-触发与命名.html">触发与命名</a>
 <div class="toc-track">📦 skill 编年史</div>
 <a class="toc-ch" href="skill-wayfinder.html">wayfinder</a>
+<div class="toc-track">📅 追踪报告</div>
+<a class="toc-ch" href="report-2026-08-04.html">2026-08-04 · 第 1 期</a>
 ```
 
 ## 内置交互（site.js 自动提供，生成端零工作）
@@ -54,7 +70,10 @@
   只含 mermaid 语法（不含 `<script`/HTML 标签）；不写 `%%{init}%%`
 - 五要素条目的 `### 日期 · SHA · 标题` → 包成
   `<div class="iteration"><div class="iteration-head">…</div>…</div>` 卡片
-- X 摘录的引用块 → `<blockquote class="x-quote">`，后附出处链接
+- **战法条目**的 `### {主张}` → 复用同一张 `.iteration` 卡片，出处级别渲染成
+  head 里的 `<span class="badge">官方</span>`（"官方"与"作者明说"用
+  `badge filled`，"推测"用普通 `badge`）——样式全部现成，不新增 CSS
+- X 与网页摘录的引用块 → `<blockquote class="x-quote">`，后附出处链接
 - commit/PR 引用链接到上游 `{URL}/commit/{SHA}`、`{URL}/pull/{num}`
 - mermaid 库尽量本地化：汇编时下载
   `https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js` 到
@@ -78,9 +97,9 @@
 
 ## PDF 生成（必需交付物，目录可跳转）
 
-用 `assets/print.html` 骨架拼全集单文件：封面 → 目录页 → 总览（演化模式
-总结）→ 各 skill 编年史 → 各期报告，每个部分外层
-`<section class="chapter-body" id="{锚}">`。要点：
+用 `assets/print.html` 骨架拼全集单文件：封面 → 目录页 → **导读** → 总览
+（演化模式总结）→ **战法 playbook** → 各 skill 编年史 → 各期报告，与左侧
+目录同序；每个部分外层 `<section class="chapter-body" id="{锚}">`。要点：
 
 - `{{PRINT_TOC}}`：目录页链接 `<a href="#{锚}">{标题}</a>` +
   `<a class="toc-l2" href="#{锚}-secX">{小节}</a>`，正文标题带相同 id——
@@ -112,8 +131,8 @@ cd site && python3 -m http.server 8765
 
 必须经 http 起站后验收。检查项：
 
-1. index + 一个演化页 + 一个报告页：克莱因蓝主题、信息图、mermaid 渲染、
-   明暗模式不破版
+1. index + 导读页 + 一个战法页 + 一个演化页 + 一个报告页：克莱因蓝主题、
+   信息图、mermaid 渲染、明暗模式不破版；战法页的出处 badge 与外链可点
 2. **交互抽查**：左侧目录高亮跟随滚动、点击一张图片和一张 mermaid 能放大
    缩放、代码复制生效、明暗切换生效、报告页 ←/→ 翻期
 3. **PDF**：打开生成的 PDF，确认侧边书签大纲存在、目录页点击能跳转、
