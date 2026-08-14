@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{TITLE}} · {{SITE_TITLE}}</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <div id="progress-bar"></div>
+
+  <nav class="site-nav">
+    <div class="nav-links">
+      <button class="tool-btn" id="sidebar-toggle" title="目录">☰</button>
+      <a class="site-title" href="index.html">{{SITE_TITLE}}</a>
+    </div>
+    <div class="nav-links">
+      <button class="tool-btn" id="font-dec" title="缩小字号">A−</button>
+      <button class="tool-btn" id="font-inc" title="放大字号">A＋</button>
+      <button class="tool-btn" id="theme-toggle" title="明暗切换">🌙</button>
+    </div>
+  </nav>
+
+  <div class="page">
+    <aside class="sidebar" id="sidebar">
+      {{SIDEBAR}}
+    </aside>
+
+    <div class="content-col">
+      <main class="article">
+        <figure class="infographic">
+          {{INFOGRAPHIC}}
+        </figure>
+
+        {{CONTENT}}
+      </main>
+
+      <nav class="chapter-nav">
+        <span>{{PREV}}</span>
+        <span>{{NEXT}}</span>
+      </nav>
+
+      <footer class="site-footer">
+        {{SITE_TITLE}} · 迭代即教材
+      </footer>
+    </div>
+  </div>
+
+  <button id="back-top" title="回到顶部">↑</button>
+
+  <!-- UMD 构建：file:// 双击打开也能加载（ESM import 在 file:// 下会被浏览器拦截） -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: "base",
+      themeVariables: {
+        primaryColor: "#eef2ff",
+        primaryTextColor: "#101736",
+        primaryBorderColor: "#002FA7",
+        lineColor: "#002FA7",
+        secondaryColor: "#dce4ff",
+        tertiaryColor: "#f6f8ff",
+        fontSize: "15px"
+      }
+    });
+  </script>
+  <script src="assets/site.js"></script>
+</body>
+</html>

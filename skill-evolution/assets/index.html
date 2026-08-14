@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{TITLE}}</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <div id="progress-bar"></div>
+
+  <nav class="site-nav">
+    <a class="site-title" href="index.html">{{TITLE}}</a>
+    <div class="nav-links">
+      <button class="tool-btn" id="font-dec" title="缩小字号">A−</button>
+      <button class="tool-btn" id="font-inc" title="放大字号">A＋</button>
+      <button class="tool-btn" id="theme-toggle" title="明暗切换">🌙</button>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <h1>{{TITLE}}</h1>
+    <p class="tagline">{{TAGLINE}}</p>
+    <div class="meta">{{UPSTREAM_META}} · <a href="{{PDF_FILE}}">📄 PDF 版</a></div>
+  </header>
+
+  <main>
+    <figure class="infographic infographic-index">
+      {{INFOGRAPHIC}}
+    </figure>
+
+    <h2 class="section-title">📅 追踪时间线</h2>
+    <ul class="timeline">
+      {{TIMELINE_ITEMS}}
+    </ul>
+
+    <h2 class="section-title">📦 深度追踪的 skill</h2>
+    <section class="skill-grid">
+      {{SKILL_CARDS}}
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    {{TITLE}} · 迭代即教材
+  </footer>
+
+  <button id="back-top" title="回到顶部">↑</button>
+
+  <script src="assets/site.js"></script>
+</body>
+</html>
+<!-- 时间线条目模板：
+<li>
+  <span class="t-date">2026-08-04</span><span class="t-range">abc1234..def5678</span>
+  <h3><a href="report-2026-08-04.html">第 1 期：wayfinder 的命名课</a></h3>
+  <p>本期最值得学的一件事的一句话摘要</p>
+</li>
+-->
+<!-- skill 卡片模板：
+<a class="skill-card" href="skill-wayfinder.html">
+  <h3>wayfinder</h3>
+  <p>一句话画像</p>
+  <div class="badges"><span class="badge filled">正式</span><span class="badge">改名 ×1</span><span class="badge">迭代 12</span></div>
+</a>
+-->
